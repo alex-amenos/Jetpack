@@ -151,6 +151,7 @@ internal fun LocationTrackerScreen(
     }
 }
 
+@SuppressLint("RememberScopeForInit")
 @Composable
 private fun MapComposable(
     uiState: LocationTrackerUiState,
