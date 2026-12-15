@@ -3,9 +3,14 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Precise location is only obtained through the system LocationButton (session-based, user-initiated). -->
     <uses-permission
         android:name="android.permission.ACCESS_FINE_LOCATION"
-        tools:node="replace" />
+        android:usesPermissionFlags="onlyForLocationButton"
+        tools:node="replace"
+        tools:ignore="UnusedAttribute" />
+    <!-- Required by the system to render the LocationButton. -->
+    <uses-permission android:name="android.permission.USE_LOCATION_BUTTON" />
     <uses-permission
         android:name="android.permission.ACCESS_COARSE_LOCATION"
         tools:node="replace" />
