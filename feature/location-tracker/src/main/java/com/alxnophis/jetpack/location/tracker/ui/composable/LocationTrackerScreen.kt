@@ -57,18 +57,21 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.CameraMoveStartedReason
+import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.rememberCameraPositionState
-import com.google.maps.android.compose.rememberMarkerState
+import com.google.maps.android.compose.rememberUpdatedMarkerState
 import kotlinx.coroutines.launch
 
 private const val DEFAULT_ZOOM_IN = 14f
 private const val DEFAULT_ZOOM_OUT = 3f
 private val LOCATION_BUTTON_SIZE = 64.dp
 private val LOCATION_BUTTON_CORNER_RADIUS = LOCATION_BUTTON_SIZE / 2
+
+private fun CameraPositionState.followZoom(): Float = if (position.zoom > DEFAULT_ZOOM_OUT) position.zoom else DEFAULT_ZOOM_IN
 
 @SuppressLint("WrongConstant")
 @Composable
@@ -195,8 +198,7 @@ private fun MapComposable(
         if (uiState.isFollowingUser && isLocationActive) {
             val currentLatLng = cameraPositionState.position.target
             if (currentLatLng.latitude != position.latitude || currentLatLng.longitude != position.longitude) {
-                val zoom = if (cameraPositionState.position.zoom > DEFAULT_ZOOM_OUT) cameraPositionState.position.zoom else DEFAULT_ZOOM_IN
-                cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(position, zoom))
+                cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(position, cameraPositionState.followZoom()))
             }
         }
     }
@@ -216,8 +218,7 @@ private fun MapComposable(
                 contentPadding = WindowInsets.safeDrawing.asPaddingValues(),
             ) {
                 if (locationData != null) {
-                    val markerState = rememberMarkerState(position = position)
-                    markerState.position = position
+                    val markerState = rememberUpdatedMarkerState(position = position)
                     MarkerComposable(
                         tag = "user_location_marker",
                         state = markerState,
@@ -256,9 +257,7 @@ private fun MapComposable(
                             onEvent(LocationTrackerUiEvent.FollowUserClicked)
                             if (locationData != null) {
                                 coroutineScope.launch {
-                                    val zoom =
-                                        if (cameraPositionState.position.zoom > DEFAULT_ZOOM_OUT) cameraPositionState.position.zoom else DEFAULT_ZOOM_IN
-                                    cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(position, zoom))
+                                    cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(position, cameraPositionState.followZoom()))
                                 }
                             }
                         }
