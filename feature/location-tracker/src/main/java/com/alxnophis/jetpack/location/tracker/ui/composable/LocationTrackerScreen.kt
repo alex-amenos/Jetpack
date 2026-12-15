@@ -67,7 +67,8 @@ import kotlinx.coroutines.launch
 
 private const val DEFAULT_ZOOM_IN = 14f
 private const val DEFAULT_ZOOM_OUT = 3f
-private val LOCATION_BUTTON_CORNER_RADIUS = 24.dp
+private val LOCATION_BUTTON_SIZE = 64.dp
+private val LOCATION_BUTTON_CORNER_RADIUS = LOCATION_BUTTON_SIZE / 2
 
 @SuppressLint("WrongConstant")
 @Composable
@@ -264,6 +265,7 @@ private fun MapComposable(
                     },
                     textType = LocationButtonTextType.None,
                     cornerRadius = LOCATION_BUTTON_CORNER_RADIUS,
+                    modifier = Modifier.size(LOCATION_BUTTON_SIZE),
                 )
             }
         }
