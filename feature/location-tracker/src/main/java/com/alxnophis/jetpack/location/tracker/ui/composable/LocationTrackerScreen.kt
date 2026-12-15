@@ -1,15 +1,13 @@
 package com.alxnophis.jetpack.location.tracker.ui.composable
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.location.LocationManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,9 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LocationSearching
-import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,9 +46,12 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import androidx.core.locationbutton.compose.LocationButton
+import androidx.core.locationbutton.compose.LocationButtonTextType
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.alxnophis.jetpack.core.ui.theme.AppTheme
@@ -66,16 +65,26 @@ import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.CameraMoveStartedReason
+import com.google.maps.android.compose.CameraPositionState
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.MarkerComposable
 import com.google.maps.android.compose.rememberCameraPositionState
-import com.google.maps.android.compose.rememberMarkerState
+import com.google.maps.android.compose.rememberUpdatedMarkerState
 import kotlinx.coroutines.launch
 
 private const val DEFAULT_ZOOM_IN = 14f
 private const val DEFAULT_ZOOM_OUT = 3f
+private val LOCATION_BUTTON_SIZE = 64.dp
+private val LOCATION_BUTTON_CORNER_RADIUS = LOCATION_BUTTON_SIZE / 2
+
+private enum class LocationRationale {
+    PermissionDenied,
+    DeviceLocationOff,
+}
+
+private fun CameraPositionState.followZoom(): Float = if (position.zoom > DEFAULT_ZOOM_OUT) position.zoom else DEFAULT_ZOOM_IN
 
 @SuppressLint("WrongConstant")
 @Composable
@@ -124,31 +133,10 @@ internal fun LocationTrackerScreen(
     var isPermissionGranted by remember {
         mutableStateOf(context.hasLocationPermission())
     }
-    val permissionLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestMultiplePermissions(),
-            onResult = { permissions: Map<String, Boolean> ->
-                isPermissionGranted = permissions.values.any { it }
-            },
-        )
-    val requestLocationPermissions: () -> Unit = {
-        permissionLauncher.launch(
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-            ),
-        )
-    }
-    var showPermissionDialog by rememberSaveable {
-        mutableStateOf(!isPermissionGranted || !isDeviceLocationEnabled)
-    }
-
     LaunchedEffect(isPermissionGranted, isDeviceLocationEnabled) {
         if (!isPermissionGranted || !isDeviceLocationEnabled) {
-            showPermissionDialog = true
             onEvent(LocationTrackerUiEvent.LocationAccessRevoked)
         } else {
-            showPermissionDialog = false
             onEvent(LocationTrackerUiEvent.LocationAccessGranted)
         }
     }
@@ -163,32 +151,26 @@ internal fun LocationTrackerScreen(
     }
 
     AppTheme {
-        if (showPermissionDialog) {
-            LocationAccessRationaleDialog(
-                isPermissionGranted = isPermissionGranted,
-                onDismissRequest = { showPermissionDialog = false },
-                onConfirmRequest = {
-                    showPermissionDialog = false
-                    requestLocationPermissions()
-                },
-            )
-        }
-
         MapComposable(
             uiState = uiState,
             isDeviceLocationEnabled = isDeviceLocationEnabled,
             onEvent = onEvent,
+            onLocationPermissionResult = { isGranted ->
+                isPermissionGranted = isGranted || context.hasLocationPermission()
+            },
             modifier = Modifier.fillMaxSize(),
             onBack = onBack,
         )
     }
 }
 
+@SuppressLint("RememberScopeForInit")
 @Composable
 private fun MapComposable(
     uiState: LocationTrackerUiState,
     isDeviceLocationEnabled: Boolean,
     onEvent: (LocationTrackerUiEvent) -> Unit,
+    onLocationPermissionResult: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     onBack: () -> Unit = {},
 ) {
@@ -230,12 +212,26 @@ private fun MapComposable(
         if (uiState.isFollowingUser && isLocationActive) {
             val currentLatLng = cameraPositionState.position.target
             if (currentLatLng.latitude != position.latitude || currentLatLng.longitude != position.longitude) {
-                val zoom = if (cameraPositionState.position.zoom > DEFAULT_ZOOM_OUT) cameraPositionState.position.zoom else DEFAULT_ZOOM_IN
-                cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(position, zoom))
+                cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(position, cameraPositionState.followZoom()))
             }
         }
     }
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val currentIsDeviceLocationEnabled by rememberUpdatedState(isDeviceLocationEnabled)
+    var rationale by rememberSaveable { mutableStateOf<LocationRationale?>(null) }
+    rationale?.let { currentRationale ->
+        LocationRationaleDialog(
+            rationale = currentRationale,
+            onConfirm = {
+                rationale = null
+                if (currentRationale == LocationRationale.DeviceLocationOff) {
+                    context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                }
+            },
+            onDismiss = { rationale = null },
+        )
+    }
     Box(modifier) {
         if (isInspectionMode) {
             FakeMapComposable(
@@ -251,8 +247,7 @@ private fun MapComposable(
                 contentPadding = WindowInsets.safeDrawing.asPaddingValues(),
             ) {
                 if (locationData != null) {
-                    val markerState = rememberMarkerState(position = position)
-                    markerState.position = position
+                    val markerState = rememberUpdatedMarkerState(position = position)
                     MarkerComposable(
                         tag = "user_location_marker",
                         state = markerState,
@@ -276,25 +271,106 @@ private fun MapComposable(
                 onBack()
             },
         )
-        if (uiState.hasLocationAccess && isDeviceLocationEnabled && locationData != null) {
-            FollowUserIconButton(
+        if (!isInspectionMode) {
+            Box(
                 modifier =
                     Modifier
                         .align(Alignment.BottomEnd)
                         .padding(mediumPadding)
-                        .padding(WindowInsets.safeDrawing.asPaddingValues())
-                        .size(48.dp),
-                isFollowingUser = uiState.isFollowingUser,
-                onClick = {
-                    onEvent(LocationTrackerUiEvent.FollowUserClicked)
-                    coroutineScope.launch {
-                        val zoom = if (cameraPositionState.position.zoom > DEFAULT_ZOOM_OUT) cameraPositionState.position.zoom else DEFAULT_ZOOM_IN
-                        cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(position, zoom))
-                    }
-                },
-            )
+                        .padding(WindowInsets.safeDrawing.asPaddingValues()),
+            ) {
+                LocationButton(
+                    onPermissionResult = { isGranted ->
+                        onLocationPermissionResult(isGranted)
+                        if (!isGranted) {
+                            rationale = LocationRationale.PermissionDenied
+                        } else if (!currentIsDeviceLocationEnabled) {
+                            rationale = LocationRationale.DeviceLocationOff
+                        } else {
+                            onEvent(LocationTrackerUiEvent.FollowUserClicked)
+                            if (locationData != null) {
+                                coroutineScope.launch {
+                                    cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(position, cameraPositionState.followZoom()))
+                                }
+                            }
+                        }
+                    },
+                    textType = LocationButtonTextType.None,
+                    cornerRadius = LOCATION_BUTTON_CORNER_RADIUS,
+                    pressedCornerRadius = LOCATION_BUTTON_CORNER_RADIUS,
+                    modifier = Modifier.size(LOCATION_BUTTON_SIZE),
+                )
+            }
         }
     }
+}
+
+@Composable
+private fun LocationRationaleDialog(
+    rationale: LocationRationale,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val isDeviceLocationOff = rationale == LocationRationale.DeviceLocationOff
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text =
+                    stringResource(
+                        if (isDeviceLocationOff) {
+                            R.string.location_tracker_location_disabled_title
+                        } else {
+                            R.string.location_tracker_permissions_rationale_title
+                        },
+                    ),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text =
+                    stringResource(
+                        if (isDeviceLocationOff) {
+                            R.string.location_tracker_location_disabled_description
+                        } else {
+                            R.string.location_tracker_permissions_rationale_description
+                        },
+                    ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            if (isDeviceLocationOff) {
+                TextButton(onClick = onConfirm) {
+                    Text(text = stringResource(R.string.location_tracker_location_disabled_accept))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.location_tracker_rationale_dismiss))
+            }
+        },
+    )
+}
+
+@PreviewLightDark
+@Composable
+private fun LocationRationaleDialogPreview(
+    @PreviewParameter(LocationRationalePreviewProvider::class) rationale: LocationRationale,
+) {
+    AppTheme {
+        LocationRationaleDialog(
+            rationale = rationale,
+            onConfirm = {},
+            onDismiss = {},
+        )
+    }
+}
+
+private class LocationRationalePreviewProvider : PreviewParameterProvider<LocationRationale> {
+    override val values: Sequence<LocationRationale> = LocationRationale.entries.asSequence()
 }
 
 @Composable
@@ -334,84 +410,6 @@ private fun GoBackIconButton(
 }
 
 @Composable
-private fun FollowUserIconButton(
-    isFollowingUser: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    IconButton(
-        colors = IconButtonDefaults.iconButtonColors(containerColor = Color.White),
-        onClick = onClick,
-        modifier = modifier,
-    ) {
-        Icon(
-            imageVector =
-                if (isFollowingUser) {
-                    Icons.Default.MyLocation
-                } else {
-                    Icons.Default.LocationSearching
-                },
-            contentDescription = stringResource(id = R.string.location_tracker_current_location),
-            tint = if (isFollowingUser) MaterialTheme.colorScheme.primary else Color.Black,
-            modifier = Modifier.size(28.dp),
-        )
-    }
-}
-
-@Composable
-private fun LocationAccessRationaleDialog(
-    isPermissionGranted: Boolean,
-    onDismissRequest: () -> Unit,
-    onConfirmRequest: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismissRequest,
-        icon = {
-            Icon(
-                imageVector = Icons.Default.LocationSearching,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        },
-        title = {
-            Text(
-                text = stringResource(R.string.location_tracker_permissions_rationale_title),
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            Text(
-                text = stringResource(R.string.location_tracker_permissions_rationale_description),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.surface,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        confirmButton = {
-            if (!isPermissionGranted) {
-                TextButton(
-                    onClick = onConfirmRequest,
-                ) {
-                    Text(
-                        text = stringResource(R.string.location_tracker_permissions_rationale_accept),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismissRequest) {
-                Text(
-                    text = stringResource(R.string.location_tracker_permissions_rationale_dismiss),
-                    color = MaterialTheme.colorScheme.secondary,
-                )
-            }
-        },
-    )
-}
-
-@Composable
 private fun FakeMapComposable(
     hasLocationData: Boolean,
     modifier: Modifier = Modifier,
@@ -433,26 +431,6 @@ private fun FakeMapComposable(
 
 @PreviewLightDark
 @Composable
-private fun LocationAccessRationaleDialogPreview() {
-    AppTheme {
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background),
-            contentAlignment = Alignment.Center,
-        ) {
-            LocationAccessRationaleDialog(
-                isPermissionGranted = false,
-                onDismissRequest = {},
-                onConfirmRequest = {},
-            )
-        }
-    }
-}
-
-@PreviewLightDark
-@Composable
 private fun MapComposablePreview(
     @PreviewParameter(UserLocationPreviewProvider::class) uiState: LocationTrackerUiState,
 ) {
@@ -461,5 +439,6 @@ private fun MapComposablePreview(
         isDeviceLocationEnabled = uiState.hasLocationAccess,
         modifier = Modifier.fillMaxSize(),
         onEvent = {},
+        onLocationPermissionResult = {},
     )
 }

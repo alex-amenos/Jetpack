@@ -112,15 +112,16 @@ More experiment info:
 - **Architecture**: MVI (Model-View-Intent) pattern with `LocationRepository` abstraction.
 - **UI**: Jetpack Compose map rendering via `maps-compose`. Edge-to-edge support with safe padding.
 - **Location**: Tracks user fine/coarse location dynamically utilizing `FusedLocationProviderClient`.
-- **Map Interaction**: Auto-follows the user, smoothly animating the camera. Panning the map manually suspends the auto-follow mode until the user clicks the track button.
+- **Map Interaction**: Auto-follows the user, smoothly animating the camera. Panning the map manually suspends the auto-follow mode until the user taps the system location button.
+- **Location button**: Uses the system `LocationButton` (`androidx.core.locationbutton`) to grant one-time location access on tap. It is rendered as a circle, also while pressed. If access is denied, or the device location is turned off, a rationale dialog explains why and offers a shortcut to the location settings.
 - **State Handling**: Uses Arrow Optics for MVI immutable state manipulation. Uses `BroadcastReceiver` inside a `DisposableEffect` to seamlessly handle external system location toggle changes without memory leaks.
 - **Testing**: Experiment without testing.
 
 <table>
   <tr>
-    <td><img alt="Location permissions 1" src="./images/location_tracker_screen_1.png" width="300" /></td>
-    <td><img alt="Location permissions 2" src="./images/location_tracker_screen_2.png" width="300" /></td>
-    <td><img alt="Location permissions 3" src="./images/location_tracker_screen_3.png" width="300" /></td>
+    <td><img alt="Location access required dialog" src="./images/location_tracker_screen_1.png" width="300" /></td>
+    <td><img alt="Location is turned off dialog" src="./images/location_tracker_screen_2.png" width="300" /></td>
+    <td><img alt="Map with user location and circular location button" src="./images/location_tracker_screen_3.png" width="300" /></td>
   </tr>
 </table>
 
