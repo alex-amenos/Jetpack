@@ -264,6 +264,7 @@ private fun MapComposable(
                     },
                     textType = LocationButtonTextType.None,
                     cornerRadius = LOCATION_BUTTON_CORNER_RADIUS,
+                    pressedCornerRadius = LOCATION_BUTTON_CORNER_RADIUS,
                     modifier = Modifier.size(LOCATION_BUTTON_SIZE),
                 )
             }
