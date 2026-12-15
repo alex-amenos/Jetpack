@@ -1,6 +1,5 @@
 package com.alxnophis.jetpack.location.tracker.ui.composable
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -8,8 +7,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.location.LocationManager
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -53,6 +50,7 @@ import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
+import androidx.core.locationbutton.compose.LocationButton
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.alxnophis.jetpack.core.ui.theme.AppTheme
@@ -124,21 +122,6 @@ internal fun LocationTrackerScreen(
     var isPermissionGranted by remember {
         mutableStateOf(context.hasLocationPermission())
     }
-    val permissionLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.RequestMultiplePermissions(),
-            onResult = { permissions: Map<String, Boolean> ->
-                isPermissionGranted = permissions.values.any { it }
-            },
-        )
-    val requestLocationPermissions: () -> Unit = {
-        permissionLauncher.launch(
-            arrayOf(
-                Manifest.permission.ACCESS_FINE_LOCATION,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-            ),
-        )
-    }
     var showPermissionDialog by rememberSaveable {
         mutableStateOf(!isPermissionGranted || !isDeviceLocationEnabled)
     }
@@ -167,9 +150,9 @@ internal fun LocationTrackerScreen(
             LocationAccessRationaleDialog(
                 isPermissionGranted = isPermissionGranted,
                 onDismissRequest = { showPermissionDialog = false },
-                onConfirmRequest = {
+                onPermissionResult = { isGranted ->
                     showPermissionDialog = false
-                    requestLocationPermissions()
+                    isPermissionGranted = isGranted || context.hasLocationPermission()
                 },
             )
         }
@@ -362,7 +345,7 @@ private fun FollowUserIconButton(
 private fun LocationAccessRationaleDialog(
     isPermissionGranted: Boolean,
     onDismissRequest: () -> Unit,
-    onConfirmRequest: () -> Unit,
+    onPermissionResult: (Boolean) -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismissRequest,
@@ -390,14 +373,7 @@ private fun LocationAccessRationaleDialog(
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
         confirmButton = {
             if (!isPermissionGranted) {
-                TextButton(
-                    onClick = onConfirmRequest,
-                ) {
-                    Text(
-                        text = stringResource(R.string.location_tracker_permissions_rationale_accept),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+                LocationButton(onPermissionResult = onPermissionResult)
             }
         },
         dismissButton = {
@@ -445,7 +421,7 @@ private fun LocationAccessRationaleDialogPreview() {
             LocationAccessRationaleDialog(
                 isPermissionGranted = false,
                 onDismissRequest = {},
-                onConfirmRequest = {},
+                onPermissionResult = {},
             )
         }
     }

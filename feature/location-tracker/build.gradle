@@ -12,6 +12,8 @@ android {
 }
 
 dependencies {
+    implementation libs.androidx.core.locationbutton
+    implementation libs.androidx.core.locationbutton.compose
     implementation libs.androidx.work
     implementation libs.google.play.services.location
     implementation libs.google.play.services.maps
