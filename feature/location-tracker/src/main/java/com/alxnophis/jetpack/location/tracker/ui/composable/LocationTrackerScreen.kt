@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.location.LocationManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,9 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +33,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +46,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import androidx.compose.ui.tooling.preview.PreviewParameter
+import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
@@ -70,6 +78,11 @@ private const val DEFAULT_ZOOM_IN = 14f
 private const val DEFAULT_ZOOM_OUT = 3f
 private val LOCATION_BUTTON_SIZE = 64.dp
 private val LOCATION_BUTTON_CORNER_RADIUS = LOCATION_BUTTON_SIZE / 2
+
+private enum class LocationRationale {
+    PermissionDenied,
+    DeviceLocationOff,
+}
 
 private fun CameraPositionState.followZoom(): Float = if (position.zoom > DEFAULT_ZOOM_OUT) position.zoom else DEFAULT_ZOOM_IN
 
@@ -204,6 +217,21 @@ private fun MapComposable(
         }
     }
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val currentIsDeviceLocationEnabled by rememberUpdatedState(isDeviceLocationEnabled)
+    var rationale by rememberSaveable { mutableStateOf<LocationRationale?>(null) }
+    rationale?.let { currentRationale ->
+        LocationRationaleDialog(
+            rationale = currentRationale,
+            onConfirm = {
+                rationale = null
+                if (currentRationale == LocationRationale.DeviceLocationOff) {
+                    context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                }
+            },
+            onDismiss = { rationale = null },
+        )
+    }
     Box(modifier) {
         if (isInspectionMode) {
             FakeMapComposable(
@@ -254,7 +282,11 @@ private fun MapComposable(
                 LocationButton(
                     onPermissionResult = { isGranted ->
                         onLocationPermissionResult(isGranted)
-                        if (isGranted) {
+                        if (!isGranted) {
+                            rationale = LocationRationale.PermissionDenied
+                        } else if (!currentIsDeviceLocationEnabled) {
+                            rationale = LocationRationale.DeviceLocationOff
+                        } else {
                             onEvent(LocationTrackerUiEvent.FollowUserClicked)
                             if (locationData != null) {
                                 coroutineScope.launch {
@@ -271,6 +303,74 @@ private fun MapComposable(
             }
         }
     }
+}
+
+@Composable
+private fun LocationRationaleDialog(
+    rationale: LocationRationale,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val isDeviceLocationOff = rationale == LocationRationale.DeviceLocationOff
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text =
+                    stringResource(
+                        if (isDeviceLocationOff) {
+                            R.string.location_tracker_location_disabled_title
+                        } else {
+                            R.string.location_tracker_permissions_rationale_title
+                        },
+                    ),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text =
+                    stringResource(
+                        if (isDeviceLocationOff) {
+                            R.string.location_tracker_location_disabled_description
+                        } else {
+                            R.string.location_tracker_permissions_rationale_description
+                        },
+                    ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            if (isDeviceLocationOff) {
+                TextButton(onClick = onConfirm) {
+                    Text(text = stringResource(R.string.location_tracker_location_disabled_accept))
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(text = stringResource(R.string.location_tracker_rationale_dismiss))
+            }
+        },
+    )
+}
+
+@PreviewLightDark
+@Composable
+private fun LocationRationaleDialogPreview(
+    @PreviewParameter(LocationRationalePreviewProvider::class) rationale: LocationRationale,
+) {
+    AppTheme {
+        LocationRationaleDialog(
+            rationale = rationale,
+            onConfirm = {},
+            onDismiss = {},
+        )
+    }
+}
+
+private class LocationRationalePreviewProvider : PreviewParameterProvider<LocationRationale> {
+    override val values: Sequence<LocationRationale> = LocationRationale.entries.asSequence()
 }
 
 @Composable
